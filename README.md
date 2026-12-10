@@ -2,7 +2,7 @@
 
 A machine learning project that predicts which employees are likely to leave, gives each one a risk score, and explains why. It comes with an interactive Streamlit dashboard.
 
-**Live dashboard:** YOUR-APP-LINK
+**Live dashboard:** https://attribition-dashboard-xrjb7rhlh7zjxijzxxz5mr.streamlit.app/
 
 ## Problem
 HR teams usually find out about resignations too late. This project predicts attrition early so retention action can be planned instead of reactive.
