@@ -65,4 +65,4 @@ streamlit run app.py
 
 ## Author
 Jenefer E
-B.Com (Computer Science), Ethiraj College
+B.Com (Coparate secerataryship), Ethiraj College
