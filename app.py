@@ -1,9 +1,13 @@
-import streamlit as st, pandas as pd, numpy as np, joblib
+import streamlit as st, pandas as pd, numpy as np, json
 import plotly.express as px
 
 st.set_page_config(page_title="Attrition Risk Dashboard", layout="wide")
 df = pd.read_csv("scored_employees.csv")
-art = joblib.load("model.joblib"); model, cols = art["model"], art["cols"]
+P = json.load(open("model_params.json")); cols = P["cols"]
+MEAN, SCALE, COEF, B = np.array(P["mean"]), np.array(P["scale"]), np.array(P["coef"]), P["intercept"]
+def predict_prob(x):
+    z = ((x.values.astype(float) - MEAN) / SCALE) @ COEF + B
+    return 1 / (1 + np.exp(-z))
 LABELS = pd.CategoricalDtype(["Low","Medium","High"], ordered=True)
 COLORS = {"Low":"#2e9e5b","Medium":"#e6a817","High":"#c0392b"}
 
@@ -76,7 +80,7 @@ elif page=="Department-Level View":
 
 else:
     st.title("Explainability & What-If")
-    imp = pd.Series(model.named_steps["m"].coef_[0],index=cols).sort_values(key=abs,ascending=False).head(15)
+    imp = pd.Series(COEF,index=cols).sort_values(key=abs,ascending=False).head(15)
     imp = imp.reset_index(); imp.columns=["Feature","Coefficient"]; imp["Effect"]=np.where(imp.Coefficient>0,"Raises risk","Lowers risk")
     st.plotly_chart(px.bar(imp.iloc[::-1],x="Coefficient",y="Feature",color="Effect",orientation="h",color_discrete_map={"Raises risk":"#c0392b","Lowers risk":"#2e9e5b"},title="Top drivers (model coefficients)"),width="stretch")
     st.subheader("What-if scenario")
@@ -96,5 +100,5 @@ else:
     new["WorkloadStressFlag"]=int(ot=="Yes" and wl<=2)
     new["EngagementScore"]=np.mean([new.EnvironmentSatisfaction,js,new.RelationshipSatisfaction,new.JobInvolvement,wl])
     row = new.drop(["Attrition","EmployeeNumber","AttritionProbability","RiskCategory"])
-    p_new = model.predict_proba(prep(row))[:,1][0]
+    p_new = predict_prob(prep(row))[0]
     st.metric("Scenario risk", f"{p_new:.1%}", delta=f"{(p_new-base.AttritionProbability)*100:+.1f} pts vs original ({base.AttritionProbability:.1%})", delta_color="inverse")
