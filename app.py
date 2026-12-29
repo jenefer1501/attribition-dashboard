@@ -16,14 +16,15 @@ st.sidebar.title("Filters")
 depts = st.sidebar.multiselect("Department", sorted(df.Department.unique()), default=sorted(df.Department.unique()))
 role_opts = sorted(df[df.Department.isin(depts)].JobRole.unique())
 roles = st.sidebar.multiselect("Job Role", role_opts, default=role_opts)
+perfs = st.sidebar.multiselect("Performance rating (4 = outstanding)", sorted(df.PerformanceRating.unique()), default=sorted(df.PerformanceRating.unique()))
 thr = st.sidebar.slider("High-risk threshold", 0.1, 0.9, 0.6, 0.05)
-f = df[df.Department.isin(depts) & df.JobRole.isin(roles)].copy()
+f = df[df.Department.isin(depts) & df.JobRole.isin(roles) & df.PerformanceRating.isin(perfs)].copy()
 f["RiskCategory"] = f.RiskCategory.astype(LABELS)
 
 page = st.sidebar.radio("Module", ["Attrition Risk Dashboard","Employee Risk Profile","Department-Level View","Explainability & What-If"])
 
 if f.empty:
-    st.warning("No employees match this Department + Job Role combination. Clear the filters or pick matching ones (e.g. Research Director belongs to Research & Development).")
+    st.warning("No employees match these filters. Clear them or pick matching ones (e.g. Research Director belongs to Research & Development).")
     st.stop()
 
 def prep(row):
@@ -47,20 +48,24 @@ def reasons(r):
 if page=="Attrition Risk Dashboard":
     st.title("Attrition Risk Dashboard")
     hi = (f.AttritionProbability>=thr).sum()
-    c1,c2,c3,c4 = st.columns(4)
+    hp = f[(f.PerformanceRating>=4) & (f.AttritionProbability>=thr)]
+    c1,c2,c3,c4,c5 = st.columns(5)
     c1.metric("Employees", len(f)); c2.metric(f"High risk (≥{thr:.0%})", int(hi))
-    c3.metric("Avg risk", f"{f.AttritionProbability.mean():.1%}"); c4.metric("Actual attrition", f"{f.Attrition.mean():.1%}")
+    c3.metric("High performers at risk", len(hp)); c4.metric("Avg risk", f"{f.AttritionProbability.mean():.1%}"); c5.metric("Actual attrition", f"{f.Attrition.mean():.1%}")
     a,b = st.columns(2)
     cnt = f.RiskCategory.value_counts().reindex(["Low","Medium","High"]).reset_index(); cnt.columns=["Risk","Employees"]
     a.plotly_chart(px.bar(cnt,x="Risk",y="Employees",color="Risk",color_discrete_map=COLORS,title="Risk distribution"),width="stretch")
     b.plotly_chart(px.histogram(f,x="AttritionProbability",nbins=30,title="Attrition probability distribution"),width="stretch")
+    st.subheader("High performers at high risk (rating 4, above threshold)")
+    st.caption("Critical talent to prioritise for retention conversations.")
+    st.dataframe(hp.sort_values("AttritionProbability",ascending=False)[["EmployeeID","Department","JobRole","PerformanceRating","MonthlyIncome","OverTime","AttritionProbability"]].head(20),width="stretch")
     st.subheader("Top 20 highest-risk employees")
-    st.dataframe(f.sort_values("AttritionProbability",ascending=False)[["EmployeeNumber","Department","JobRole","OverTime","JobSatisfaction","MonthlyIncome","AttritionProbability","RiskCategory"]].head(20),width="stretch")
+    st.dataframe(f.sort_values("AttritionProbability",ascending=False)[["EmployeeID","Department","JobRole","OverTime","JobSatisfaction","MonthlyIncome","AttritionProbability","RiskCategory"]].head(20),width="stretch")
 
 elif page=="Employee Risk Profile":
     st.title("Employee Risk Profile")
-    emp = st.selectbox("Employee ID", f.EmployeeNumber.sort_values())
-    r = f[f.EmployeeNumber==emp].iloc[0]
+    emp = st.selectbox("Employee ID", f.EmployeeID.sort_values())
+    r = f[f.EmployeeID==emp].iloc[0]
     p = r.AttritionProbability; cat = r.RiskCategory
     c1,c2,c3 = st.columns(3)
     c1.metric("Attrition probability", f"{p:.1%}"); c2.metric("Risk category", cat); c3.metric("Role", r.JobRole)
@@ -72,7 +77,7 @@ elif page=="Employee Risk Profile":
 
 elif page=="Department-Level View":
     st.title("Department-Level Risk View")
-    g = f.groupby("Department").agg(Employees=("EmployeeNumber","count"),AvgRisk=("AttritionProbability","mean"),HighRisk=("AttritionProbability",lambda s:(s>=thr).sum())).reset_index()
+    g = f.groupby("Department").agg(Employees=("EmployeeID","count"),AvgRisk=("AttritionProbability","mean"),HighRisk=("AttritionProbability",lambda s:(s>=thr).sum())).reset_index()
     st.plotly_chart(px.bar(g,x="Department",y="AvgRisk",color="AvgRisk",color_continuous_scale="Reds",title="Average risk by department"),width="stretch")
     st.dataframe(g,width="stretch")
     r_ = f.groupby("JobRole").AttritionProbability.mean().sort_values().reset_index()
@@ -84,8 +89,8 @@ else:
     imp = imp.reset_index(); imp.columns=["Feature","Coefficient"]; imp["Effect"]=np.where(imp.Coefficient>0,"Raises risk","Lowers risk")
     st.plotly_chart(px.bar(imp.iloc[::-1],x="Coefficient",y="Feature",color="Effect",orientation="h",color_discrete_map={"Raises risk":"#c0392b","Lowers risk":"#2e9e5b"},title="Top drivers (model coefficients)"),width="stretch")
     st.subheader("What-if scenario")
-    emp = st.selectbox("Employee ID", f.EmployeeNumber.sort_values(), key="wi")
-    base = df[df.EmployeeNumber==emp].iloc[0].copy()
+    emp = st.selectbox("Employee ID", f.EmployeeID.sort_values(), key="wi")
+    base = df[df.EmployeeID==emp].iloc[0].copy()
     c1,c2,c3 = st.columns(3)
     ot = c1.selectbox("OverTime",["Yes","No"],index=0 if base.OverTime=="Yes" else 1)
     js = c2.slider("Job satisfaction",1,4,int(base.JobSatisfaction))
@@ -99,6 +104,6 @@ else:
     new["IncomePerExperienceYear"]=inc/(new.TotalWorkingYears+1); new["PromotionDelayFlag"]=int(ysp>=3)
     new["WorkloadStressFlag"]=int(ot=="Yes" and wl<=2)
     new["EngagementScore"]=np.mean([new.EnvironmentSatisfaction,js,new.RelationshipSatisfaction,new.JobInvolvement,wl])
-    row = new.drop(["Attrition","EmployeeNumber","AttritionProbability","RiskCategory"])
+    row = new.drop(["Attrition","EmployeeID","AttritionProbability","RiskCategory"])
     p_new = predict_prob(prep(row))[0]
     st.metric("Scenario risk", f"{p_new:.1%}", delta=f"{(p_new-base.AttritionProbability)*100:+.1f} pts vs original ({base.AttritionProbability:.1%})", delta_color="inverse")
